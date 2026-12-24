@@ -1,6 +1,6 @@
 # Raid Overlay
 
-A performance overlay for **SPT 5.0** (Single Player Tushonka) that looks like part of the game. It shows FPS, 1% low, frame time, a live FPS graph, VRAM, and how busy your CPU, GPU and RAM are.
+A performance overlay for **SPT 5.0 and 4.1** (Single Player Tushonka) that looks like part of the game. It shows FPS, 1% low, frame time, a live FPS graph, VRAM, and how busy your CPU, GPU and RAM are.
 
 By **Merkaba Nine**.
 
@@ -42,7 +42,9 @@ Nearly everything about your performance, as a tall column at the side or a wide
 ## Install
 
 1. Close the game.
-2. Download the zip from [Releases](../../releases).
+2. Download the zip for your SPT version from [Releases](../../releases):
+   - SPT 5.0: `RaidOverlay-1.0.1-SPT5.0.zip`
+   - SPT 4.1: `RaidOverlay-1.0.1-SPT4.1.zip`
 3. Extract it into your SPT folder (the one with `BepInEx` in it).
 4. Check that you now have `BepInEx/plugins/RaidOverlay.dll`.
 
@@ -75,9 +77,10 @@ In the menu, raid loading and hideout, the overlay can be **Disabled** (default)
 
 ## Good to know
 
-- **SPT 5.0 only.** This version does not load on SPT 4.1 or older.
+- **Get the right zip.** The SPT 5.0 and 4.1 downloads are separate, and one does not work in place of the other.
 - **No GPU temperature?** Some drivers don't report it, so that spot stays empty.
 - **Gaps in the graph** are times when the overlay was hidden and not measuring.
+- **Using [Mipmap Manager](https://github.com/Merkaba-Nine/MipmapManager) on SPT 4.1?** Raid Overlay takes the place of its overlay, shortcuts and raid summary, so nothing shows twice. Its texture features keep working and its settings are not changed. You can turn this off in the F12 menu with "Replace Its Overlay".
 
 ## Uninstall
 
@@ -85,13 +88,23 @@ Delete `RaidOverlay.dll` and `RaidOverlay-LICENSE.txt` from `BepInEx/plugins`. T
 
 ## Building from source
 
-You need the .NET 10 SDK. The game libraries come from the SPT team's package feed, which is set up in `NuGet.Config`, so there are no files to copy.
+Each SPT version has its own branch:
+
+- **SPT 5.0:** [`main`](../../tree/main)
+- **SPT 4.1:** [`spt-4.1`](../../tree/spt-4.1)
+
+Both build with the same command, and the finished `RaidOverlay.dll` is in `client/bin/Release` (in its `net472` folder for SPT 4.1).
 
 ```
 dotnet build client/RaidOverlay.csproj -c Release
 ```
 
-The finished `RaidOverlay.dll` is in `client/bin/Release`.
+**SPT 5.0** needs the .NET 10 SDK. The game libraries come from the SPT team's package feed, which is set up in `NuGet.Config`, so there are no files to copy.
+
+**SPT 4.1** needs the .NET SDK and targets .NET Framework 4.7.2. Copy these into `client/refs/` first:
+
+- From `BepInEx/core`: `BepInEx.dll`
+- From `EscapeFromTarkov_Data/Managed`: `UnityEngine.dll`, `UnityEngine.CoreModule.dll`, `UnityEngine.IMGUIModule.dll`, `UnityEngine.TextRenderingModule.dll`, `UnityEngine.UIModule.dll`, `UnityEngine.UI.dll` and `Unity.TextMeshPro.dll`
 
 ## License
 
