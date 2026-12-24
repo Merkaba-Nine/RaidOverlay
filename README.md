@@ -1,0 +1,98 @@
+# Raid Overlay
+
+A performance overlay for **SPT 5.0** (Single Player Tushonka) that looks like part of the game. It shows FPS, 1% low, frame time, a live FPS graph, VRAM, and how busy your CPU, GPU and RAM are.
+
+By **Merkaba Nine**.
+
+> **Built with AI.** This mod was designed and tested by Merkaba Nine and written largely with the help of Claude, an AI coding assistant. The full source is here so anyone can read, check and build it.
+
+![Switching between the sizes in a raid](images/in-raid.gif)
+
+## Pick your size
+
+The overlay copies the look of Tarkov's own notifications, including the font, background and icon, and slides in and out with the game's menu sounds.
+
+### Block (default)
+
+A small panel in the corner with your FPS, 1% low, frame time and VRAM, a graph of the last 30 seconds, and bars for CPU, GPU and RAM. On the graph, green is your FPS and red is the slowest frame, so stutters stand out.
+
+### Strip
+
+Only the FPS line, for normal play.
+
+### Large view
+
+Nearly everything about your performance, as a tall column at the side or a wide bar at the top middle. Both show the same things:
+
+- FPS, frame time, 1% low, 0.1% low and raid average
+- FPS graph of the last 60 seconds, with the worst stutters labelled in milliseconds
+- CPU use, a bar for each core, and how busy the game's main thread is
+- GPU use, and its temperature if your driver reports it
+- VRAM and RAM, split into Tarkov, other programs and free
+- What is holding your FPS back: "GPU limited" or "CPU limited"
+
+## Other features
+
+- **Raid summary.** After each raid, a notification shows your average FPS, 1% low, stutters, and peak VRAM, CPU, GPU and RAM.
+- **Red alert icon.** The icon turns red when VRAM or RAM is nearly full, or right after a big stutter in a raid.
+- **Out of the way.** The overlay hides while your inventory is open, and stays off in the menu, during raid loading and in the hideout. You can change each of these, or press F9 to bring it up anyway.
+- **Any GPU brand.** Readings come from Windows, so it is made to work with NVIDIA, AMD and Intel cards.
+- **Light on performance.** CPU, GPU and memory are read on a background thread. While the overlay is hidden it stops measuring, apart from the little the raid summary needs during a raid.
+
+## Install
+
+1. Close the game.
+2. Download the zip from [Releases](../../releases).
+3. Extract it into your SPT folder (the one with `BepInEx` in it).
+4. Check that you now have `BepInEx/plugins/RaidOverlay.dll`.
+
+There is no server part, and no other mods are needed.
+
+## Controls
+
+| Key | Action |
+| --- | --- |
+| F9 | Hide or show the overlay, in the size you used last |
+| Ctrl+F9 | Switch between the block and the strip. From the large view, go to the strip |
+| Ctrl+Shift+F9 | Open the large view. Press again to move it between the side and the top middle |
+| F12 | All settings, under "Raid Overlay" |
+
+All three overlay shortcuts can be changed.
+
+## Settings
+
+Everything is in the F12 menu.
+
+| Section | What you can change |
+| --- | --- |
+| Overlay | Shortcuts, size, screen corner, position and scale, which large view opens first, and what happens in the menu, raid loading, hideout and inventory |
+| Rows | Turn the CPU, GPU and RAM bars, FPS graph and VRAM line on or off, set the graph length, and add a "GPU limited" / "CPU limited" tag to the block (off by default) |
+| Icon And Alerts | Choose the icon, and when VRAM and RAM count as nearly full |
+| Sounds | Choose the slide in and slide out sounds, or turn them off |
+| Raid Summary | Turn the summary on or off |
+
+In the menu, raid loading and hideout, the overlay can be **Disabled** (default), use **SlowerUpdates** (every 3 seconds) or stay **Normal**.
+
+## Good to know
+
+- **SPT 5.0 only.** This version does not load on SPT 4.1 or older.
+- **No GPU temperature?** Some drivers don't report it, so that spot stays empty.
+- **Gaps in the graph** are times when the overlay was hidden and not measuring.
+
+## Uninstall
+
+Delete `RaidOverlay.dll` and `RaidOverlay-LICENSE.txt` from `BepInEx/plugins`. To remove your settings too, delete `BepInEx/config/com.merkabanine.raidoverlay.cfg`.
+
+## Building from source
+
+You need the .NET 10 SDK. The game libraries come from the SPT team's package feed, which is set up in `NuGet.Config`, so there are no files to copy.
+
+```
+dotnet build client/RaidOverlay.csproj -c Release
+```
+
+The finished `RaidOverlay.dll` is in `client/bin/Release`.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
