@@ -5,7 +5,7 @@
     <RootNamespace>RaidOverlay</RootNamespace>
     <Product>Raid Overlay</Product>
     <Description>Tarkov-style FPS overlay with CPU, GPU and RAM bars</Description>
-    <Version>1.0.1</Version>
+    <Version>1.1.0</Version>
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>

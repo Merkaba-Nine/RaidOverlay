@@ -11,7 +11,7 @@ namespace RaidOverlay
 {
     internal enum MenuMode { Normal, SlowerUpdates, Disabled }
 
-    internal enum Place { Raid, Menu, RaidLoading, Hideout }
+    internal enum Place { Raid, Menu, RaidLoading, Hideout, Trader }
 
     [BepInPlugin(Guid, Name, Version)]
     [BepInDependency(MipmapManagerBridge.Guid, BepInDependency.DependencyFlags.SoftDependency)]
@@ -19,7 +19,7 @@ namespace RaidOverlay
     {
         public const string Guid = "com.merkabanine.raidoverlay";
         public const string Name = "Raid Overlay";
-        public const string Version = "1.0.1";
+        public const string Version = "1.1.0";
 
         // Map location ids as used by Tarkov, with friendly names for the raid summary.
         private static readonly Dictionary<string, string> Maps = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
@@ -43,6 +43,7 @@ namespace RaidOverlay
         private ConfigEntry<LargeLayout> _largeLayout;
         private ConfigEntry<MenuMode> _menuMode;
         private ConfigEntry<MenuMode> _hideoutMode;
+        private ConfigEntry<MenuMode> _traderMode;
         private ConfigEntry<bool> _hideInInventory;
         private ConfigEntry<ScreenCorner> _corner;
         private ConfigEntry<int> _x;
@@ -57,6 +58,7 @@ namespace RaidOverlay
         private ConfigEntry<bool> _vramRow;
         private ConfigEntry<bool> _limitTag;
         private ConfigEntry<int> _graphSeconds;
+        private ConfigEntry<bool> _driveLine;
 
         // 3. Icon and alerts
         private ConfigEntry<string> _icon;
@@ -91,6 +93,8 @@ namespace RaidOverlay
         private readonly History _slowHistory = new History(LargeView.FpsSamples);
         private readonly History _cpuHistory = new History(LargeView.UsageSamples);
         private readonly History _gpuHistory = new History(LargeView.UsageSamples);
+        private readonly History _driveReads = new History(LargeView.UsageSamples);
+        private readonly History _driveWrites = new History(LargeView.UsageSamples);
         private MipmapManagerBridge _mipmapManager;
         private float _sampleTimer, _slowTimer, _styleTimer, _styleSearchElapsed;
         private bool _styleIssueLogged, _monitorLogged;
@@ -103,6 +107,7 @@ namespace RaidOverlay
         private PropertyInfo _locationIdProp;
         private FieldInfo _mainPlayerField;
         private bool _inRaid, _raidCounting;
+        private bool _visiting;          // seeing a trader in person
         private readonly GameScreen _screen = new GameScreen();
         private float _screenTimer;
         private Place _place;
@@ -132,12 +137,12 @@ namespace RaidOverlay
             BindConfig();
             UiSounds.Log = Logger;
 
-            _monitor = new SystemMonitor();
+            _monitor = new SystemMonitor(BepInEx.Paths.ExecutablePath) { WantDrive = _driveLine.Value };
             _monitor.Start();
             _graph = new FrameGraph(Mathf.Max(4, (int)(_graphSeconds.Value / SampleInterval)));
             _overlay = new ToastOverlay(Logger);
-            _side = new LargeView(_avgHistory, _slowHistory, _cpuHistory, _gpuHistory);
-            _top = new LargeView(_avgHistory, _slowHistory, _cpuHistory, _gpuHistory);
+            _side = new LargeView(_avgHistory, _slowHistory, _cpuHistory, _gpuHistory, _driveReads, _driveWrites);
+            _top = new LargeView(_avgHistory, _slowHistory, _cpuHistory, _gpuHistory, _driveReads, _driveWrites);
             _mipmapManager = new MipmapManagerBridge(Logger);
             try
             {
@@ -169,14 +174,15 @@ namespace RaidOverlay
             _largeHotkey = Bind(s1, "Large View Hotkey", new KeyboardShortcut(KeyCode.F9, KeyCode.LeftControl, KeyCode.LeftShift),
                 "Opens the large view, with nearly everything about your performance. Press again to move it between the side and the top. The slim strip's hotkey leads back to the small sizes.", 9);
             _slimMode = Bind(s1, "Slim Strip", false, "Show only the FPS line. The icon still turns red on alerts.", 8);
-            _largeMode = Bind(s1, "Large View", false, "Show the large view with everything. The rows below don't change it.", 7);
+            _largeMode = Bind(s1, "Large View", false, "Show the large view with everything. Of the rows below, only Drive Line changes it.", 7);
             _largeLayout = Bind(s1, "Large View Layout", LargeLayout.SideColumn,
                 "Which one the hotkey opens first. SideColumn is a tall column in the corner you choose. TopCenter shows the same things in a wide bar at the top middle.", 6);
             _menuMode = Bind(s1, "In Menu And Raid Loading", MenuMode.Disabled,
                 "What the overlay does in the main menu and while a raid loads. Disabled turns it off, after a short message that says so. SlowerUpdates refreshes every 3 seconds. The hotkeys bring it up anyway.", 1);
             _hideoutMode = Bind(s1, "In Hideout", MenuMode.Disabled, "The same choice for the hideout.", 0);
+            _traderMode = Bind(s1, "In Trader Visits", MenuMode.Disabled, "The same choice for visiting a trader in person. Disabled shows no message here.", -1);
             _hideInInventory = Bind(s1, "Hide In Inventory", true,
-                "Hides the overlay while your inventory is open in a raid or the hideout. Press the overlay's hotkey to bring it back while the inventory is open.", -1);
+                "Hides the overlay while your inventory is open in a raid or the hideout. Press the overlay's hotkey to bring it back while the inventory is open.", -2);
             _corner = Bind(s1, "Screen Corner", ScreenCorner.TopLeft, "Which corner of the screen the overlay sits in.", 5);
             _x = Bind(s1, "Distance From Side", 15, "Gap to the left or right edge of the screen (at 1080p scale).", 4, new AcceptableValueRange<int>(0, 1800));
             _y = Bind(s1, "Distance From Top Or Bottom", 15, "Gap to the top or bottom edge of the screen (at 1080p scale).", 3, new AcceptableValueRange<int>(0, 1000));
@@ -191,6 +197,9 @@ namespace RaidOverlay
             _limitTag = Bind(s2, "GPU / CPU Limited Tag", false,
                 "Shows what is holding your FPS back, at the end of the VRAM line in place of Tarkov's share. Shows nothing when neither is flat out, such as with an FPS cap.", 4);
             _graphSeconds = Bind(s2, "Graph Length (Seconds)", 30, "How much history the FPS graph shows. Takes effect after restart.", 3, new AcceptableValueRange<int>(10, 120));
+
+            _driveLine = Bind(s2, "Drive Line (Large View)", true,
+                "Shows the drive the game is on, in the large view only: how fast it is being read and written, by everything, and its temperature. Most NVMe SSDs report a temperature, many other drives don't.", 2);
 
             const string s3 = "3. Icon And Alerts";
             _icon = Bind(s3, "Icon", "Default", "Which of Tarkov's notification icons the overlay uses.", 4, new AcceptableValueList<string>(IconNames));
@@ -221,6 +230,7 @@ namespace RaidOverlay
             };
             _menuMode.SettingChanged += (_, __) => FollowGame();
             _hideoutMode.SettingChanged += (_, __) => FollowGame();
+            _traderMode.SettingChanged += (_, __) => FollowGame();
             _hideInInventory.SettingChanged += (_, __) => FollowGame();
             _corner.SettingChanged += (_, __) => ApplyPlacement();
             _x.SettingChanged += (_, __) => ApplyPlacement();
@@ -315,6 +325,7 @@ namespace RaidOverlay
         private Place FindPlace()
         {
             if (_singletonInstantiated == null) return Place.Raid;
+            if (_visiting) return Place.Trader;
             bool hideout = string.Equals(_currentMap, "hideout", StringComparison.OrdinalIgnoreCase);
             if (_screen.Zone == Zone.Loading || (_inRaid && !_raidCounting && !hideout)) return Place.RaidLoading;
             if (!_inRaid) return Place.Menu;
@@ -335,12 +346,15 @@ namespace RaidOverlay
             bool arrived = place != _place;
             if (arrived)
             {
+                // Trader visits are short trips from the menu, so they come and go without the message.
+                bool trader = place == Place.Trader || (_place == Place.Trader && place == Place.Menu);
                 _place = place;
                 _awake = false;
-                _noticeLeft = NoticeSeconds;
+                _noticeLeft = trader ? 0f : NoticeSeconds;
             }
 
-            MenuMode mode = place == Place.Raid ? MenuMode.Normal : place == Place.Hideout ? _hideoutMode.Value : _menuMode.Value;
+            MenuMode mode = place == Place.Raid ? MenuMode.Normal : place == Place.Hideout ? _hideoutMode.Value :
+                            place == Place.Trader ? _traderMode.Value : _menuMode.Value;
             bool slow = mode == MenuMode.SlowerUpdates;
             if (slow != _slow)
             {
@@ -561,6 +575,7 @@ namespace RaidOverlay
             if (measuring != _measuring) SetMeasuring(measuring);
             bool active = measuring || summary;
             int interval = !measuring ? SummarySeconds : _slow ? MenuSeconds : 1;
+            _monitor.WantDrive = _driveLine.Value;
             _monitor.Detailed = measuring && _large.IsOnScreen;
             if (active != _monitor.Active || interval < _monitor.Interval)
             {
@@ -614,6 +629,9 @@ namespace RaidOverlay
                 {
                     _monitorLogged = true;
                     Logger.LogInfo("GPU: " + _monitor.AdapterName + ", " + _monitor.TotalMb.ToString("F0") + " MB.");
+                    if (_driveLine.Value)
+                        Logger.LogInfo("Game drive: " + _monitor.DriveLabel + ", " +
+                            (_monitor.DriveCelsius >= 0f ? _monitor.DriveCelsius.ToString("F0") + " C, " : "no temperature, ") + _monitor.DriveStatus + (_monitor.HasDrive ? "." : ", no speeds."));
                     if (_monitor.LastError != null) Logger.LogWarning("System monitor: " + _monitor.LastError);
                 }
             }
@@ -638,6 +656,8 @@ namespace RaidOverlay
             _slowHistory.Skip(halves);
             _cpuHistory.Skip(seconds);
             _gpuHistory.Skip(seconds);
+            _driveReads.Skip(seconds);
+            _driveWrites.Skip(seconds);
             _limits.Reset();
             _frames.ResetWindow();
             if (gap > 10f) _frames.ResetRecent();
@@ -653,6 +673,8 @@ namespace RaidOverlay
             {
                 _cpuHistory.Push(_monitor.CpuPercent);
                 _gpuHistory.Push(_monitor.GpuPercent);
+                _driveReads.Push(_monitor.DriveRead);
+                _driveWrites.Push(_monitor.DriveWrite);
             }
             if (!_large.IsOnScreen) return;
             ReadMemory();
@@ -779,6 +801,7 @@ namespace RaidOverlay
         private void ReadMemory()
         {
             float total = TotalVramMb, used = _monitor.HasSystem ? _monitor.SystemUsedMb : _monitor.ProcessUsedMb;
+            _data.ShowDrive = _driveLine.Value;
             _data.TotalVramMb = total;
             _data.UsedVramMb = used;
             _data.VramFull = total > 0f && used > 0f && total - used < _alertFreeVramMB.Value;
@@ -787,6 +810,7 @@ namespace RaidOverlay
 
         private string LargeTitle()
         {
+            if (_visiting) return "Trader visit";
             string map = _inRaid ? _currentMap : _lastMap;
             if (!_raidCounting && (_inRaid || _raidLength <= 0f)) return _inRaid ? "Loading raid" : "Menu";
             TimeSpan t = TimeSpan.FromSeconds(_raidCounting ? Time.unscaledTime - _raidStarted : _raidLength);
@@ -846,7 +870,9 @@ namespace RaidOverlay
             }
             catch { world = null; }
 
-            if (!IsAlive(world))
+            // Visiting a trader loads a small world of its own, player included, but it isn't a raid.
+            _visiting = IsAlive(world) && world.GetType().Name == "NarrateGameWorld";
+            if (_visiting || !IsAlive(world))
             {
                 if (_inRaid) EndRaid();
                 return;

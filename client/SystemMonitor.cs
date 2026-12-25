@@ -17,6 +17,8 @@ namespace RaidOverlay
         public volatile bool Detailed;
         /// <summary>Seconds between samples.</summary>
         public volatile int Interval = 1;
+        /// <summary>Also read the game drive's temperature and speeds for the large view.</summary>
+        public volatile bool WantDrive;
 
         // Percentages 0-100, or -1 when not known (yet).
         public volatile float CpuPercent = -1f;
@@ -30,6 +32,15 @@ namespace RaidOverlay
         public volatile int CoreCount;
         /// <summary>GPU temperature in Celsius, or -1 when the driver doesn't report it.</summary>
         public volatile float GpuTemperature = -1f;
+        /// <summary>Temperature of the drive the game is on in Celsius, or -1 when it doesn't report it.</summary>
+        public volatile float DriveCelsius = -1f;
+        /// <summary>For example "SSD C:".</summary>
+        public string DriveLabel => _drive.Label;
+        public string DriveStatus => _drive.Status;
+        /// <summary>MB per second by all programs, or -1 when not known (yet).</summary>
+        public volatile float DriveRead = -1f, DriveWrite = -1f;
+        /// <summary>True when the drive reports at least one of temperature and speed.</summary>
+        public volatile bool HasDrive;
         public volatile float RamTotalMb;
         public volatile float RamUsedMb;
         public volatile float ProcessRamMb;
@@ -68,6 +79,11 @@ namespace RaidOverlay
         private bool _coresPrimed;
         private uint _kmtAdapter;
         private bool _kmtTried;
+
+        private const double DriveSeconds = 10.0; // drives warm up slowly, so there is no need to ask often
+        private readonly GameDrive _drive = new GameDrive();
+        private readonly string _gameFolder;
+        private long _driveStamp;
 
         private Thread _thread;
         private volatile bool _running;
@@ -236,6 +252,8 @@ namespace RaidOverlay
 
         #endregion
 
+        public SystemMonitor(string gameFolder) => _gameFolder = gameFolder;
+
         /// <summary>Call from the game's main thread: that is the thread the CPU limited check watches.</summary>
         public void Start()
         {
@@ -259,6 +277,8 @@ namespace RaidOverlay
         {
             InitDxgi();
             InitPdh();
+            // One reading up front, so the large view knows whether to make room for it.
+            if (WantDrive) SampleDrive();
             Ready = true;
 
             bool primed = false;
@@ -301,7 +321,15 @@ namespace RaidOverlay
             SampleDxgi();
             SamplePdh(publish);
             if (Detailed) SampleDetails();
-            else _coresPrimed = false;
+            else
+            {
+                _coresPrimed = false;
+                if (HasDrive)
+                {
+                    _drive.ResetSpeed();
+                    DriveRead = DriveWrite = -1f;
+                }
+            }
             if (publish) SampleId++;
         }
 
@@ -361,6 +389,23 @@ namespace RaidOverlay
             }
             try { SampleTemperature(); }
             catch { _kmtTried = true; _kmtAdapter = 0; GpuTemperature = -1f; }
+            if (WantDrive) SampleDrive();
+        }
+
+        private void SampleDrive()
+        {
+            _drive.Open(_gameFolder); // only does something the first time
+            _drive.MeasureSpeed();
+            long now = System.Diagnostics.Stopwatch.GetTimestamp();
+            if (now - _driveStamp >= DriveSeconds * System.Diagnostics.Stopwatch.Frequency)
+            {
+                _driveStamp = now;
+                _drive.ReadTemperature();
+            }
+            DriveCelsius = _drive.Celsius;
+            DriveRead = _drive.ReadSpeed;
+            DriveWrite = _drive.WriteSpeed;
+            HasDrive = _drive.HasSpeed || _drive.Celsius >= 0f;
         }
 
         private void SampleCores()
@@ -584,6 +629,7 @@ namespace RaidOverlay
 
             if (_adapter3 != IntPtr.Zero) { Marshal.Release(_adapter3); _adapter3 = IntPtr.Zero; }
             if (_kmtAdapter != 0) { try { D3DKMTCloseAdapter(ref _kmtAdapter); } catch { } _kmtAdapter = 0; }
+            _drive.Dispose();
             if (_query != IntPtr.Zero) { PdhCloseQuery(_query); _query = IntPtr.Zero; }
             if (_buffer != IntPtr.Zero) { Marshal.FreeHGlobal(_buffer); _buffer = IntPtr.Zero; }
             if (_mainThread != IntPtr.Zero) { CloseHandle(_mainThread); _mainThread = IntPtr.Zero; }

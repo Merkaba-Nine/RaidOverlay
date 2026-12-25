@@ -29,22 +29,23 @@ Nearly everything about your performance, as a tall column at the side or a wide
 - CPU use, a bar for each core, and how busy the game's main thread is
 - GPU use, and its temperature if your driver reports it
 - VRAM and RAM, split into Tarkov, other programs and free
+- Read and write speed of the drive the game is on, with a small graph, and its temperature if the drive reports it
 - What is holding your FPS back: "GPU limited" or "CPU limited"
 
 ## Other features
 
 - **Raid summary.** After each raid, a notification shows your average FPS, 1% low, stutters, and peak VRAM, CPU, GPU and RAM.
 - **Red alert icon.** The icon turns red when VRAM or RAM is nearly full, or right after a big stutter in a raid.
-- **Out of the way.** The overlay hides while your inventory is open, and stays off in the menu, during raid loading and in the hideout. You can change each of these, or press F9 to bring it up anyway.
+- **Out of the way.** The overlay hides while your inventory is open, and stays off in the menu, during raid loading, in the hideout and on trader visits. You can change each of these, or press F9 to bring it up anyway.
 - **Any GPU brand.** Readings come from Windows, so it is made to work with NVIDIA, AMD and Intel cards.
-- **Light on performance.** CPU, GPU and memory are read on a background thread. While the overlay is hidden it stops measuring, apart from the little the raid summary needs during a raid.
+- **Light on performance.** CPU, GPU, memory and drive are read on a background thread. While the overlay is hidden it stops measuring, apart from the little the raid summary needs during a raid.
 
 ## Install
 
 1. Close the game.
 2. Download the zip for your SPT version from [Releases](../../releases):
-   - SPT 5.0: `RaidOverlay-1.0.1-SPT5.0.zip`
-   - SPT 4.1: `RaidOverlay-1.0.1-SPT4.1.zip`
+   - SPT 5.0: `RaidOverlay-1.1.0-SPT5.0.zip`
+   - SPT 4.1: `RaidOverlay-1.1.0-SPT4.1.zip`
 3. Extract it into your SPT folder (the one with `BepInEx` in it).
 4. Check that you now have `BepInEx/plugins/RaidOverlay.dll`.
 
@@ -67,18 +68,20 @@ Everything is in the F12 menu.
 
 | Section | What you can change |
 | --- | --- |
-| Overlay | Shortcuts, size, screen corner, position and scale, which large view opens first, and what happens in the menu, raid loading, hideout and inventory |
-| Rows | Turn the CPU, GPU and RAM bars, FPS graph and VRAM line on or off, set the graph length, and add a "GPU limited" / "CPU limited" tag to the block (off by default) |
+| Overlay | Shortcuts, size, screen corner, position and scale, which large view opens first, and what happens in the menu, raid loading, hideout, trader visits and inventory |
+| Rows | Turn the CPU, GPU and RAM bars, FPS graph and VRAM line on or off, set the graph length, turn off the drive line in the large view, and add a "GPU limited" / "CPU limited" tag to the block (off by default) |
 | Icon And Alerts | Choose the icon, and when VRAM and RAM count as nearly full |
 | Sounds | Choose the slide in and slide out sounds, or turn them off |
 | Raid Summary | Turn the summary on or off |
 
-In the menu, raid loading and hideout, the overlay can be **Disabled** (default), use **SlowerUpdates** (every 3 seconds) or stay **Normal**.
+In the menu, raid loading, hideout and trader visits, the overlay can be **Disabled** (default), use **SlowerUpdates** (every 3 seconds) or stay **Normal**.
 
 ## Good to know
 
 - **Get the right zip.** The SPT 5.0 and 4.1 downloads are separate, and one does not work in place of the other.
 - **No GPU temperature?** Some drivers don't report it, so that spot stays empty.
+- **No drive temperature?** Most NVMe SSDs report it. Many SATA drives and hard drives don't, and then only the speeds show.
+- **Drive speeds** cover everything using that drive, not only the game.
 - **Gaps in the graph** are times when the overlay was hidden and not measuring.
 - **Using [Mipmap Manager](https://github.com/Merkaba-Nine/MipmapManager) on SPT 4.1?** Raid Overlay takes the place of its overlay, shortcuts and raid summary, so nothing shows twice. Its texture features keep working and its settings are not changed. You can turn this off in the F12 menu with "Replace Its Overlay".
 

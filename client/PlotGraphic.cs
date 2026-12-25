@@ -59,6 +59,8 @@ namespace RaidOverlay
         private static readonly Color32 Base = new Color32(255, 255, 255, 64);
 
         private History _main, _second;
+        /// <summary>Colour of the second line.</summary>
+        public Color32 SecondColor = Red;
         private float _max = 100f, _guideStep = 50f;
         private float[] _values;
 
@@ -85,7 +87,7 @@ namespace RaidOverlay
 
             Line(vh, r, _main, Fill, 0f);
             Box(vh, r.xMin, r.yMin, r.width, 1f, Base);
-            Line(vh, r, _second, Red, 1f);
+            Line(vh, r, _second, SecondColor, 1f);
             Line(vh, r, _main, Green, 1.15f);
         }
 
