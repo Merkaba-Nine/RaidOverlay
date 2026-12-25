@@ -15,7 +15,7 @@ namespace RaidOverlay
         public float Fps, FrameMs, OnePercentLow, PointOnePercentLow, RaidAvgFps;
         public float TotalVramMb, UsedVramMb;
         public SystemMonitor Monitor;
-        public bool RamFull, VramFull;
+        public bool RamFull, VramFull, ShowDrive;
         public Sprite Icon;
         public Color IconColor;
     }
@@ -72,21 +72,30 @@ namespace RaidOverlay
         private int _coresLaidOut = -1;
         private RectTransform _vramGame, _vramOther, _ramGame, _ramOther;
         private Image _vramGameImage, _ramGameImage;
+        private const float ColumnHeight = 720f, DriveRowHeight = 32f;
+        private RectTransform _driveBox;
+        private PlotGraphic _drivePlot;
+        private TextMeshProUGUI _driveName, _driveTemp, _driveRead, _driveWrite;
+        private bool _driveShown;
+        private ScreenCorner _corner;
+        private float _x, _y, _scale = 1f;
         private string _degrees = " °C";
 
         private readonly List<TMP_Text> _texts = new List<TMP_Text>();
-        private readonly History _avg, _slow, _cpuHistory, _gpuHistory;
+        private readonly History _avg, _slow, _cpuHistory, _gpuHistory, _driveReads, _driveWrites;
 
         public bool IsBuilt => _root != null;
         public bool IsStyled { get; private set; }
         public bool IsOnScreen => IsStyled && (_want || _open > 0f);
 
-        public LargeView(History avg, History slow, History cpu, History gpu)
+        public LargeView(History avg, History slow, History cpu, History gpu, History driveReads, History driveWrites)
         {
             _avg = avg;
             _slow = slow;
             _cpuHistory = cpu;
             _gpuHistory = gpu;
+            _driveReads = driveReads;
+            _driveWrites = driveWrites;
         }
 
         #region Build
@@ -96,8 +105,9 @@ namespace RaidOverlay
             _layout = layout;
             bool column = layout == LargeLayout.SideColumn;
             _width = column ? 430f : 900f;
-            _height = column ? 720f : 168f;
+            _height = column ? ColumnHeight : 168f;
             _texts.Clear();
+            _driveShown = false;
             _coresLaidOut = -1;
             _axisMax = 0f;
             _open = _textScale = 0f;
@@ -127,6 +137,7 @@ namespace RaidOverlay
 
             if (column) BuildColumn();
             else BuildBar();
+            _driveBox.gameObject.SetActive(false); // until the drive answers
         }
 
         private void BuildColumn()
@@ -171,6 +182,14 @@ namespace RaidOverlay
             Rule(left, 632f, inner);
             _ram = Heading("RAM", left, right, 653f, 16f, 22f);
             Split(left, 670f, 12f, 26f, 14f, 130f, 250f, out _ramGame, out _ramOther, out _ramGameImage, _ramParts);
+
+            // Drive, in a row the column grows by
+            DriveBox();
+            Box(left, 712f, inner, 1f, Dim, _driveBox);
+            _driveName = Text(left, 734f, 70f, 16f, 0.9f, parent: _driveBox);
+            Shrink(_driveName);
+            DriveSpeeds(new Rect(96f, 721f, 118f, 23f), 224f, 118f);
+            _driveTemp = Text(left, 733f, inner, 22f, right: true, parent: _driveBox);
         }
 
         /// <summary>The same content side by side. Narrow enough to stay left of Tarkov's extraction list.</summary>
@@ -179,6 +198,11 @@ namespace RaidOverlay
             const float left = 16f, right = 884f, cpu = 410f, gpu = 552f, memory = 648f;
 
             Header(left, 21f, 26f, right, 16f);
+            _driveName = null;
+            DriveBox();
+            _driveTemp = Text(cpu, 21f, 128f, 14f, 0.68f, parent: _driveBox);
+            Shrink(_driveTemp);
+            DriveSpeeds(new Rect(gpu, 10f, 82f, 22f), memory, 118f);
             Rule(left, 41f, right - left);
 
             // Frame rate
@@ -215,9 +239,25 @@ namespace RaidOverlay
         {
             _icon = Box(left, y - iconSize * 0.5f, iconSize, iconSize, Color.white);
             _icon.preserveAspect = true;
-            _title = Text(left + iconSize + 12f, y, _layout == LargeLayout.SideColumn ? 240f : 500f, size);
+            _title = Text(left + iconSize + 12f, y, _layout == LargeLayout.SideColumn ? 240f : 346f, size);
             Shrink(_title);
             _limit = Text(right - 110f, y, 110f, 16f, right: true);
+        }
+
+        /// <summary>Holds everything about the drive, so it can be left out as one.</summary>
+        private void DriveBox()
+        {
+            _driveBox = NewRect("Drive", _content);
+            Place(_driveBox, 0f, 0f, _width, _height);
+        }
+
+        /// <summary>A tiny graph with the two speeds beside it, one above the other.</summary>
+        private void DriveSpeeds(Rect graph, float keys, float keysWidth)
+        {
+            _drivePlot = Plot(graph.x, graph.y, graph.width, graph.height, _driveReads, _driveWrites, _driveBox);
+            _drivePlot.SecondColor = Grey;
+            _driveRead = BoxKey(keys, graph.y + graph.height * 0.5f - 7.5f, keysWidth, 12f, PlotGraphic.Green, _driveBox);
+            _driveWrite = BoxKey(keys, graph.y + graph.height * 0.5f + 7.5f, keysWidth, 12f, Grey, _driveBox);
         }
 
         private void FpsPlot(Rect area, float labelSize, int spikeLabels)
@@ -348,19 +388,19 @@ namespace RaidOverlay
             Text(x + 20f, y, 110f, size, 0.68f).text = name;
         }
 
-        private TextMeshProUGUI BoxKey(float x, float y, float w, float size, Color color)
+        private TextMeshProUGUI BoxKey(float x, float y, float w, float size, Color color, Transform parent = null)
         {
             float side = Mathf.Ceil(size * 0.7f);
-            Box(x, y - side * 0.5f, side, side, color);
+            Box(x, y - side * 0.5f, side, side, color, parent);
             float gap = side * 0.5f;
-            TextMeshProUGUI text = Text(x + side + gap, y, w - side - gap, size, 0.68f);
+            TextMeshProUGUI text = Text(x + side + gap, y, w - side - gap, size, 0.68f, parent: parent);
             Shrink(text);
             return text;
         }
 
-        private PlotGraphic Plot(float x, float y, float w, float h, History main, History second)
+        private PlotGraphic Plot(float x, float y, float w, float h, History main, History second, Transform parent = null)
         {
-            RectTransform r = NewRect("Plot", _content);
+            RectTransform r = NewRect("Plot", parent ?? _content);
             Place(r, x, y, w, h);
             return new PlotGraphic(r, w, h, main, second);
         }
@@ -397,6 +437,10 @@ namespace RaidOverlay
 
         public void SetPlacement(ScreenCorner corner, float x, float y, float scale)
         {
+            _corner = corner;
+            _x = x;
+            _y = y;
+            _scale = scale;
             if (_panel == null) return;
             scale = Mathf.Clamp(scale, 0.5f, 3f);
             if (_layout == LargeLayout.TopCenter)
@@ -480,6 +524,7 @@ namespace RaidOverlay
             _fpsPlot.Clip(area);
             _cpuPlot.Clip(area);
             _gpuPlot.Clip(area);
+            _drivePlot.Clip(area);
         }
 
         private void UnclipPlots()
@@ -488,6 +533,7 @@ namespace RaidOverlay
             _fpsPlot.Unclip();
             _cpuPlot.Unclip();
             _gpuPlot.Unclip();
+            _drivePlot.Unclip();
         }
 
         #region Refresh
@@ -562,9 +608,34 @@ namespace RaidOverlay
             _cpuPlot.Refresh(100f, 50f);
             _gpuPlot.Refresh(100f, 50f);
             RefreshCores(m);
+            RefreshDrive(m, d.ShowDrive && m.HasDrive);
 
             Memory(_vram, _vramParts, _vramGame, _vramOther, _vramGameImage, m.ProcessUsedMb, d.UsedVramMb, d.TotalVramMb, d.VramFull);
             Memory(_ram, _ramParts, _ramGame, _ramOther, _ramGameImage, m.ProcessRamMb, m.RamUsedMb, m.RamTotalMb, d.RamFull);
+        }
+
+        private void RefreshDrive(SystemMonitor m, bool show)
+        {
+            if (show != _driveShown)
+            {
+                _driveShown = show;
+                _driveBox.gameObject.SetActive(show);
+                if (_layout == LargeLayout.SideColumn)
+                {
+                    _height = ColumnHeight + (show ? DriveRowHeight : 0f);
+                    SetPlacement(_corner, _x, _y, _scale);
+                    Animate();
+                }
+            }
+            if (!show) return;
+            string degrees = m.DriveCelsius >= 0f ? m.DriveCelsius.ToString("F0") + _degrees : "";
+            if (_driveName != null) Set(_driveName, m.DriveLabel);
+            Set(_driveTemp, _driveName != null ? degrees : m.DriveLabel + "  " + degrees);
+            Set(_driveRead, "Read " + Speed(m.DriveRead) + " MB/s");
+            Set(_driveWrite, "Write " + Speed(m.DriveWrite) + " MB/s");
+            // Follows the busiest moment, but never so closely that a quiet drive looks busy. No room for guide lines.
+            float max = Mathf.Max(20f, Mathf.Max(_driveReads.Max(), _driveWrites.Max()) * 1.1f);
+            _drivePlot.Refresh(max, max * 2f);
         }
 
         private void RefreshCores(SystemMonitor m)
@@ -633,6 +704,7 @@ namespace RaidOverlay
 
         private static string Whole(float v) => v > 0f ? Mathf.RoundToInt(v).ToString() : "-";
         private static string Percent(float v) => v >= 0f ? v.ToString("F0") + "%" : "n/a";
+        private static string Speed(float mb) => mb < 0f ? "-" : mb.ToString(mb > 0.05f && mb < 9.95f ? "F1" : "F0");
         private static string Gb(float mb) => (mb / 1024f).ToString("F1");
 
         #endregion
@@ -642,7 +714,8 @@ namespace RaidOverlay
             _fpsPlot?.Destroy();
             _cpuPlot?.Destroy();
             _gpuPlot?.Destroy();
-            _fpsPlot = _cpuPlot = _gpuPlot = null;
+            _drivePlot?.Destroy();
+            _fpsPlot = _cpuPlot = _gpuPlot = _drivePlot = null;
             if (_root != null) Object.Destroy(_root);
             _root = null;
         }

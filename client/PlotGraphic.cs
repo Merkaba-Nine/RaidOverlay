@@ -58,7 +58,7 @@ namespace RaidOverlay
         public static readonly Color32 Green = new Color32(102, 192, 47, 255);
         public static readonly Color32 Red = new Color32(222, 62, 50, 255);
         // Colours as the mesh stores them: red in the lowest byte, alpha in the highest.
-        private const uint GreenLine = 0xFF2FC066, RedLine = 0xFF323EDE, Fill = 0x292FC066, Guide = 0x19FFFFFF, Base = 0x40FFFFFF;
+        private const uint GreenLine = 0xFF2FC066, Fill = 0x292FC066, Guide = 0x19FFFFFF, Base = 0x40FFFFFF;
         private const int MaxGuides = 8;
 
         private readonly CanvasRenderer _renderer;
@@ -66,6 +66,8 @@ namespace RaidOverlay
         private readonly float _width, _height;
         private readonly float[] _values;
         private Mesh _mesh;
+        /// <summary>Colour of the second line.</summary>
+        public Color32 SecondColor = Red;
         private float _max = 100f, _guideStep = 50f;
 
         // Arrays that live in the game's memory, written through pointers.
@@ -131,7 +133,7 @@ namespace RaidOverlay
 
             Line(_main, Fill, 0f);
             Box(0f, -_height, _width, 1f, Base);
-            Line(_second, RedLine, 1f);
+            Line(_second, SecondColor.r | (uint)SecondColor.g << 8 | (uint)SecondColor.b << 16 | 0xFF000000, 1f);
             Line(_main, GreenLine, 1.15f);
         }
 
