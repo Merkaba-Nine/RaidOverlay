@@ -22,7 +22,7 @@ namespace RaidOverlay
     {
         public const string Guid = "com.merkabanine.raidoverlay";
         public const string Name = "Raid Overlay";
-        public const string Version = "1.1.0";
+        public const string Version = "1.2.0";
 
         // Map location ids as used by Tarkov, with friendly names for the raid summary.
         private static readonly Dictionary<string, string> Maps = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
@@ -42,12 +42,14 @@ namespace RaidOverlay
         private ConfigEntry<KeyboardShortcut> _slimHotkey;
         private ConfigEntry<bool> _slimMode;
         private ConfigEntry<KeyboardShortcut> _largeHotkey;
+        private ConfigEntry<KeyboardShortcut> _modCostHotkey;
         private ConfigEntry<bool> _largeMode;
         private ConfigEntry<LargeLayout> _largeLayout;
         private ConfigEntry<MenuMode> _menuMode;
         private ConfigEntry<MenuMode> _hideoutMode;
         private ConfigEntry<MenuMode> _traderMode;
         private ConfigEntry<bool> _hideInInventory;
+        private ConfigEntry<bool> _keepMeasuring;
         private ConfigEntry<ScreenCorner> _corner;
         private ConfigEntry<int> _x;
         private ConfigEntry<int> _y;
@@ -86,6 +88,10 @@ namespace RaidOverlay
         private ToastOverlay _overlay;
         // Both layouts are built once, so switching between them in a raid costs next to nothing.
         private LargeView _side, _top;
+        private readonly ModCostFeed _modCosts = new ModCostFeed();
+        private bool _modCost;           // its hotkey has opened the side column with the mod cost panel
+        private bool _modCostShowed, _modCostWoke; // what the overlay has to go back to afterwards
+        private float _modCostTimer;
         private LargeView _large => CurrentLayout == LargeLayout.SideColumn ? _side : _top;
         private readonly LargeViewData _data = new LargeViewData();
         private readonly History _avgHistory = new History(LargeView.FpsSamples);
@@ -114,7 +120,7 @@ namespace RaidOverlay
         private bool _inventoryHides, _shownAnyway;
         private int _skipped;
         private const int MenuSeconds = 3, SummarySeconds = 5; // between samples in the menu, and while hidden in a raid
-        private bool _measuring;                               // the overlay is showing numbers
+        private bool _measuring;                               // the overlay is showing numbers, or keeping its graphs going
         private float _stoppedAt, _raidStarted, _raidLength;
         private bool _otherLayout; // the hotkey has moved the large view to the layout not chosen in the settings
         private string _currentMap = "";
@@ -169,12 +175,14 @@ namespace RaidOverlay
         private void BindConfig()
         {
             const string s1 = "1. Overlay";
-            _showOverlay = Bind(s1, "Show Overlay", true, "Shows the overlay.", 12);
-            _toggleHotkey = Bind(s1, "Show/Hide Hotkey", new KeyboardShortcut(KeyCode.F9), "Shows or hides the overlay, in whichever size you used last.", 11);
+            _showOverlay = Bind(s1, "Show Overlay", true, "Shows the overlay.", 13);
+            _toggleHotkey = Bind(s1, "Show/Hide Hotkey", new KeyboardShortcut(KeyCode.F9), "Shows or hides the overlay, in whichever size you used last.", 12);
             _slimHotkey = Bind(s1, "Slim Strip Hotkey", new KeyboardShortcut(KeyCode.F9, KeyCode.LeftControl),
-                "Switches between the full overlay and a slim strip with only the FPS line. If the overlay is hidden or large, it goes to the strip.", 10);
+                "Switches between the full overlay and a slim strip with only the FPS line. If the overlay is hidden or large, it goes to the strip.", 11);
             _largeHotkey = Bind(s1, "Large View Hotkey", new KeyboardShortcut(KeyCode.F9, KeyCode.LeftControl, KeyCode.LeftShift),
-                "Opens the large view, with nearly everything about your performance. Press again to move it between the side and the top. The slim strip's hotkey leads back to the small sizes.", 9);
+                "Opens the large view, with nearly everything about your performance. Press again to move it between the side and the top. The slim strip's hotkey leads back to the small sizes.", 10);
+            _modCostHotkey = Bind(s1, "Mod Cost Hotkey", new KeyboardShortcut(KeyCode.F10, KeyCode.LeftControl),
+                "Opens the side column with a panel beside it that shows what each mod costs. Press again to go back. Needs the Mod Cost recorder, a separate file.", 9);
             _slimMode = Bind(s1, "Slim Strip", false, "Show only the FPS line. The icon still turns red on alerts.", 8);
             _largeMode = Bind(s1, "Large View", false, "Show the large view with everything. Of the rows below, only Drive Line changes it.", 7);
             _largeLayout = Bind(s1, "Large View Layout", LargeLayout.SideColumn,
@@ -185,6 +193,8 @@ namespace RaidOverlay
             _traderMode = Bind(s1, "In Trader Visits", MenuMode.Disabled, "The same choice for visiting a trader in person. Disabled shows no message here.", -1);
             _hideInInventory = Bind(s1, "Hide In Inventory", true,
                 "Hides the overlay while your inventory is open in a raid or the hideout. Press the overlay's hotkey to bring it back while the inventory is open.", -2);
+            _keepMeasuring = Bind(s1, "Keep Graphs Running While Hidden", false,
+                "Keeps measuring while the overlay is hidden, so the graphs have no gaps when you bring it back. Adds a little work while it is hidden. Where the overlay is disabled, such as in the menu, nothing is measured.", -3);
             _corner = Bind(s1, "Screen Corner", ScreenCorner.TopLeft, "Which corner of the screen the overlay sits in.", 5);
             _x = Bind(s1, "Distance From Side", 15, "Gap to the left or right edge of the screen (at 1080p scale).", 4, new AcceptableValueRange<int>(0, 1800));
             _y = Bind(s1, "Distance From Top Or Bottom", 15, "Gap to the top or bottom edge of the screen (at 1080p scale).", 3, new AcceptableValueRange<int>(0, 1000));
@@ -246,6 +256,7 @@ namespace RaidOverlay
         /// <summary>Safe to call twice.</summary>
         internal void Shutdown()
         {
+            _modCosts.Want(false, 0f);
             _monitor?.Dispose();
             _monitor = null;
             OverlayRunner.Plugin = null;
@@ -258,7 +269,7 @@ namespace RaidOverlay
         #region Settings and hotkeys
 
         // While paused in the menu, the strip stands in for whichever size is chosen, and goes away after a moment.
-        private bool WantLarge => _largeMode.Value && !_paused;
+        private bool WantLarge => (_largeMode.Value || _modCost) && !_paused;
         private bool WantSlim => _slimMode.Value || _paused;
         private bool WantShown => _showOverlay.Value && !_inventoryHides && (!_paused || (_noticeLeft > 0f && InGame));
         /// <summary>False until the main menu first opens.</summary>
@@ -303,7 +314,58 @@ namespace RaidOverlay
         }
 
         private LargeLayout CurrentLayout =>
+            _modCost ? LargeLayout.SideColumn :
             _otherLayout == (_largeLayout.Value == LargeLayout.SideColumn) ? LargeLayout.TopCenter : LargeLayout.SideColumn;
+
+        /// <summary>Goes on top of the chosen size without changing it, so leaving it leads back there.</summary>
+        private void SetModCost(bool on)
+        {
+            if (on == _modCost) return;
+            LargeView before = _large;
+            _modCost = on;
+            _side.ShowModCost(on);
+            if (_large != before) before.Close();
+            ApplyVisibility();
+            RefreshNow();
+        }
+
+        private void PressModCost()
+        {
+            bool wake = _paused, shown = _showOverlay.Value;
+            if (_modCost && shown && !wake)
+            {
+                if (_modCostShowed) _showOverlay.Value = false; // it was hidden before
+                SetModCost(false);
+                if (_modCostWoke && _awake)
+                {
+                    _awake = false; // and disabled here
+                    FollowGame();
+                }
+                if (!_modCostShowed) PlaySound(WantShown);
+                return;
+            }
+
+            _modCostShowed = !shown;
+            _modCostWoke = wake;
+            SetModCost(true);
+            _showOverlay.Value = true;
+            if (wake)
+            {
+                _awake = true;
+                _noticeLeft = 0f;
+                FollowGame();
+            }
+            if (shown) PlaySound(true); // otherwise turning it on already did
+        }
+
+        private void UpdateModCost(float dt)
+        {
+            if (_modCosts.Want(_modCost && _measuring && _side.IsOnScreen, Time.unscaledTime)) _side.RefreshModCost(_modCosts);
+            _modCostTimer += dt;
+            if (!_modCost || _modCostTimer < 0.25f) return;
+            _modCostTimer = 0f;
+            if (_modCosts.Poll(Time.unscaledTime)) _side.RefreshModCost(_modCosts);
+        }
 
         private void UseOtherLayout(bool other)
         {
@@ -408,18 +470,32 @@ namespace RaidOverlay
             // Not KeyboardShortcut.IsDown: it ignores the press while any other key is held, such as W while running.
             // F9 is also part of Ctrl+F9 and Ctrl+Shift+F9, so when several match, the one with the most keys wins.
             int toggle = KeysDown(_toggleHotkey.Value), slim = KeysDown(_slimHotkey.Value), large = KeysDown(_largeHotkey.Value);
-            if (toggle + slim + large == 0) return;
+            int cost = KeysDown(_modCostHotkey.Value);
+            if (toggle + slim + large + cost == 0) return;
 
             if (_inventoryHides && _showOverlay.Value)
             {
                 // Asking for it while the inventory hides it: show it as it was, until the inventory closes.
                 _shownAnyway = true;
+                if (cost > 0 && !_modCost)
+                {
+                    _modCostShowed = _modCostWoke = false;
+                    SetModCost(true);
+                }
                 FollowGame();
+                return;
+            }
+
+            if (cost > Mathf.Max(toggle, Mathf.Max(slim, large)))
+            {
+                PressModCost();
                 return;
             }
 
             // Where the overlay is disabled, the hotkeys bring it up until the player goes somewhere else.
             bool wake = _paused, wasShown = _showOverlay.Value, off = wake || !wasShown;
+            bool wasModCost = _modCost;
+            if (large > toggle || slim > toggle) SetModCost(false); // F9 keeps it, like any other size
             if (large > slim && large > toggle)
             {
                 if (off || !_largeMode.Value)
@@ -437,7 +513,7 @@ namespace RaidOverlay
             }
             else if (slim > toggle)
             {
-                if (off || _largeMode.Value)
+                if (off || _largeMode.Value || wasModCost)
                 {
                     _slimMode.Value = true;
                     _largeMode.Value = false;
@@ -556,6 +632,7 @@ namespace RaidOverlay
             }
 
             _overlay.Tick(dt);
+            UpdateModCost(dt);
             if (_large.Tick(dt) && WantShown && !WantLarge) _overlay.SetVisible(true, instant: true);
 
             _screenTimer += dt;
@@ -565,12 +642,13 @@ namespace RaidOverlay
                 if (_screen.Poll()) FollowGame(); // the inventory should hide it at once
             }
 
-            bool measuring = !_paused && ((_overlay.IsOnScreen && _overlay.IsStyled) || _large.IsOnScreen);
+            bool shown = (_overlay.IsOnScreen && _overlay.IsStyled) || _large.IsOnScreen;
+            bool measuring = !_paused && (shown || (_keepMeasuring.Value && _overlay.IsStyled));
             if (measuring != _measuring) SetMeasuring(measuring);
             bool active = measuring || summary;
             int interval = !measuring ? SummarySeconds : _slow ? MenuSeconds : 1;
             _monitor.WantDrive = _driveLine.Value;
-            _monitor.Detailed = measuring && _large.IsOnScreen;
+            _monitor.Detailed = measuring && (_large.IsOnScreen || _keepMeasuring.Value); // the drive graph needs it
             if (active != _monitor.Active || interval < _monitor.Interval)
             {
                 _monitor.Interval = interval;
@@ -598,7 +676,7 @@ namespace RaidOverlay
                         _avgHistory.Push(avg);
                         _slowHistory.Push(worst);
                     }
-                    if (!_slow || ++_skipped >= MenuSeconds / SampleInterval)
+                    if (shown && (!_slow || ++_skipped >= MenuSeconds / SampleInterval))
                     {
                         _skipped = 0;
                         RefreshOverlay();
@@ -720,6 +798,7 @@ namespace RaidOverlay
             _side.Build(_owner, LargeLayout.SideColumn);
             _top.Build(_owner, LargeLayout.TopCenter);
             _overlay.Build(_graph.Texture, _owner);
+            _side.ShowModCost(_modCost);
             ApplyPlacement();
             _overlay.SetRows(_cpuBar.Value, _gpuBar.Value, _ramBar.Value, _graphRow.Value);
             _overlay.SetCompact(WantSlim, instant: true);

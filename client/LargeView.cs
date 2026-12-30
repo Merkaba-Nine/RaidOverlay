@@ -25,7 +25,7 @@ namespace RaidOverlay
     /// Both show the same things. All positions are 1080p pixels from the panel's top left.
     /// Its canvas is off while closed, so it costs nothing then.
     /// </summary>
-    internal sealed class LargeView
+    internal sealed partial class LargeView
     {
         // Set by whichever layout is built.
         private LargeLayout _layout;
@@ -135,8 +135,10 @@ namespace RaidOverlay
             Place(_content, 0f, 0f, _width, _height);
             _contentGroup = _content.gameObject.AddComponent<CanvasGroup>();
 
+            _cost = null;
             if (column) BuildColumn();
             else BuildBar();
+            if (column) BuildCost();
             _driveBox.gameObject.SetActive(false); // until the drive answers
         }
 
@@ -463,6 +465,7 @@ namespace RaidOverlay
             _panel.anchorMin = _panel.anchorMax = _panel.pivot = new Vector2(right ? 1f : 0f, bottom ? 0f : 1f);
             _panel.anchoredPosition = new Vector2(right ? -x : x, bottom ? y : -y);
             _panel.localScale = new Vector3(scale, scale, 1f);
+            PlaceCost();
         }
 
         /// <summary>Opens or closes it. from is the size of the small overlay it grows out of.</summary>
@@ -505,6 +508,7 @@ namespace RaidOverlay
             _panel.sizeDelta = Vector2.Lerp(_from, new Vector2(_width, _height), e);
             _group.alpha = Mathf.Clamp01(_open * 4f);
             _contentGroup.alpha = Mathf.Clamp01(e * 1.6f - 0.4f);
+            if (_cost != null) _costGroup.alpha = _contentGroup.alpha;
             bool moving = _open < 1f; // clip only while it moves
             _mask.enabled = moving;
             // The graphs aren't regular UI elements, so the mask doesn't reach them.
